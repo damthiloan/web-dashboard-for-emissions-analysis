@@ -6,8 +6,17 @@ import plotly.express as px
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-# --- 頁面配置 (Cấu hình trang) ---
-st.set_page_config(page_title="🏭 固定污染源排放量儀表板", layout="wide", page_icon="🏭")
+from i18n import LANG_LABELS, t, translations
+
+
+st.set_page_config(page_title=translations["page_title"]["zh_TW"], layout="wide", page_icon="🏭")
+
+lang_code = st.sidebar.selectbox(
+    "語言 / Language / Ngôn ngữ",
+    list(LANG_LABELS.keys()),
+    index=0,
+    format_func=lambda code: LANG_LABELS[code]
+)
 
 
 # --- 1. 資料載入與處理 (Tải và xử lý dữ liệu) ---
@@ -31,42 +40,49 @@ def load_data():
                                     'co_emi_value', 'sox_emi_value', 'nox_emi_value', 'pb_emi_value']].sum(axis=1)
         return df
     except Exception as e:
-        st.error(f"資料載入失敗 (Lỗi tải dữ liệu): {e}")
+        st.error(t("load_error", lang_code).format(error=e))
         return pd.DataFrame()
 
 
 df = load_data()
 
 if df.empty:
-    st.warning("查無資料以供顯示 (Không có dữ liệu để hiển thị).")
+    st.warning(t("warning_no_data", lang_code))
     st.stop()
 
 # --- 2. 主畫面與側邊欄 (Giao diện chính và Thanh bộ lọc) ---
-st.title("🏭 固定污染源空氣污染物排放量分析")
+st.title(t("main_title", lang_code))
 
 # 側邊欄篩選器 (Thanh lọc dữ liệu bên trái)
 all_areas = sorted(df['id_area'].dropna().unique())
-selected_areas = st.sidebar.multiselect("選擇縣市區域:", all_areas, default=all_areas)
+selected_areas = st.sidebar.multiselect(t("select_area_label", lang_code), all_areas, default=all_areas)
 df_filtered = df[df['id_area'].isin(selected_areas)] if selected_areas else df
 
 # Split Tabs (Chia Tabs hiển thị biểu đồ)
-tab1, tab2, tab3 = st.tabs(["📊 前 10 大總排放量", "📈 TSP 綜合分析", "🍰 CO 排放結構對比"])
+tab1, tab2, tab3 = st.tabs([
+    t("tab_top10", lang_code),
+    t("tab_tsp", lang_code),
+    t("tab_co", lang_code)
+])
 
 # --- TAB 1: 前 10 大總排放量 (Top 10 Tổng phát thải) ---
 with tab1:
-    st.subheader("🔝 總排放量最高的前十大公司")
+    st.subheader(t("subheader_top10", lang_code))
     top_10 = df_filtered.groupby('comp_nam')['total_emissions'].sum().sort_values(ascending=False).head(
         10).reset_index()
 
     fig1 = px.bar(top_10, x='total_emissions', y='comp_nam', orientation='h',
-                  labels={'total_emissions': '總排放量 (公噸)', 'comp_nam': '公司名稱'},
+                  labels={
+                      'total_emissions': t("label_total_emissions", lang_code),
+                      'comp_nam': t("label_company_name", lang_code)
+                  },
                   color='total_emissions', color_continuous_scale='Viridis')
     fig1.update_layout(yaxis={'categoryorder': 'total ascending'}, height=500)
     st.plotly_chart(fig1, use_container_width=True)
 
 # --- TAB 2: TSP 綜合分析 (Biểu đồ trục kép TSP) ---
 with tab2:
-    st.subheader("🔝 前十大公司的總 TSP 排放量與平均防制效率")
+    st.subheader(t("subheader_tsp", lang_code))
     company_data = df_filtered.groupby('comp_nam').agg(
         total_tsp=('tsp_emi_value', 'sum'),
         avg_eff=('tsp_eff', 'mean')
@@ -74,34 +90,34 @@ with tab2:
 
     fig2 = make_subplots(specs=[[{"secondary_y": True}]])
     fig2.add_trace(go.Bar(x=company_data['comp_nam'], y=company_data['total_tsp'],
-                          name="總 TSP 排放量", marker_color='#2ecc71'), secondary_y=False)
+                          name=t("bar_name_total_tsp", lang_code), marker_color='#2ecc71'), secondary_y=False)
     fig2.add_trace(go.Scatter(x=company_data['comp_nam'], y=company_data['avg_eff'],
-                              name="平均 TSP 防制效率 (%)", mode="lines+markers", line=dict(color="red", width=3)),
+                              name=t("line_name_avg_eff", lang_code), mode="lines+markers", line=dict(color="red", width=3)),
                    secondary_y=True)
 
     fig2.update_layout(hovermode="x unified", height=500, xaxis_tickangle=-45)
-    fig2.update_yaxes(title_text="排放量 (公噸)", secondary_y=False)
-    fig2.update_yaxes(title_text="防制效率 (%)", secondary_y=True, range=[0, 110])
+    fig2.update_yaxes(title_text=t("yaxis_emissions", lang_code), secondary_y=False)
+    fig2.update_yaxes(title_text=t("yaxis_efficiency", lang_code), secondary_y=True, range=[0, 110])
     st.plotly_chart(fig2, use_container_width=True)
 
 # --- TAB 3: CO 排放結構對比 (Biểu đồ tròn CO) ---
 with tab3:
-    st.subheader("📊 一氧化碳 (CO) 排放結構對比分析 (最大 vs 最小)")
+    st.subheader(t("subheader_co", lang_code))
     co_comp = df_filtered.groupby('comp_nam')['co_emi_value'].sum().sort_values(ascending=False)
     top_5_co = co_comp.head(5).reset_index()
     bottom_5_co = co_comp[co_comp > 0].tail(5).reset_index()
 
     col1, col2 = st.columns(2)
     with col1:
-        st.markdown("**🟢 CO 排放量最大前 5 大廠商 (Top 5 Max)**")
+        st.markdown(t("pie_max_title", lang_code))
         fig_pie1 = px.pie(top_5_co, values='co_emi_value', names='comp_nam', hole=0.3)
         st.plotly_chart(fig_pie1, use_container_width=True)
     with col2:
-        st.markdown("**🟡 CO 排放量最小前 5 大廠商 (Top 5 Min > 0)**")
+        st.markdown(t("pie_min_title", lang_code))
         fig_pie2 = px.pie(bottom_5_co, values='co_emi_value', names='comp_nam', hole=0.3)
         st.plotly_chart(fig_pie2, use_container_width=True)
 
 # --- 3. 詳細資料表格 (Bảng dữ liệu chi tiết) ---
 st.divider()
-if st.checkbox("🔍 顯示當前篩選數據表 (詳細資料)"):
+if st.checkbox(t("checkbox_show_table", lang_code)):
     st.dataframe(df_filtered, use_container_width=True)
